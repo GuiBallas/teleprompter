@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0b0b0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Teleprompter Gravador</title>
+<style>
+:root{--bg:#0b0b0d;--ink:#f4f1ea;--dim:#8d8a84;--line:#26252a;--rec:#ff3b30;--cue:#ffcc33;--ok:#34c759;--panel:#16161a}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:48px;padding:0 16px;cursor:pointer}
+button:active{transform:scale(.97)}
+button.main{background:var(--rec);border-color:var(--rec);color:#fff;font-weight:700}
+button.go{background:var(--ink);color:var(--bg);font-weight:700;border-color:var(--ink)}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column}
+.pad{padding:calc(16px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+h1{font-size:30px;line-height:1.05;letter-spacing:-.02em;margin:4px 0 6px}
+.dim{color:var(--dim);font-size:14px}
+textarea{flex:1;width:100%;min-height:200px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:14px;font:16px/1.5 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;resize:none;margin:12px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>button{flex:1}
+label.set{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--dim)}
+input[type=range]{flex:1;accent-color:var(--ink)}
+#setup .settings{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin-bottom:12px}
+@media(max-width:420px){#setup .settings{grid-template-columns:1fr}}
+/* prompter */
+#prompter{background:#000}
+#bar{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top,0px)) 16px 8px;background:#000;border-bottom:1px solid var(--line);z-index:3}
+#clock{font-variant-numeric:tabular-nums;font-weight:700;font-size:20px}
+#dot{width:12px;height:12px;border-radius:50%;background:var(--dim)}
+#dot.on{background:var(--rec);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.25}}
+#segInfo{margin-left:auto;color:var(--dim);font-size:14px;white-space:nowrap}
+#scroller{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;position:relative;scroll-behavior:auto}
+#text{padding:0 max(20px,env(safe-area-inset-right,0px)) 0 max(20px,env(safe-area-inset-left,0px))}
+#text.mirror{transform:scaleX(-1)}
+.seg{font-size:var(--fs,34px);line-height:1.35;font-weight:600;margin:0 0 .9em;color:#6d6b66;transition:color .15s}
+.seg.cur{color:#fff}
+.seg.done{color:#4a4945}
+.seg .n{font-size:13px;font-weight:700;color:var(--dim);display:block;letter-spacing:.02em;margin-bottom:2px}
+.cue{font-size:18px;font-weight:700;color:#1a1400;background:var(--cue);border-radius:10px;padding:10px 14px;margin:0 0 1.2em;line-height:1.3}
+.cue.cur{outline:3px solid #fff}
+#guide{position:absolute;left:0;right:0;height:0;pointer-events:none;z-index:2}
+#guide::before,#guide::after{content:"";position:absolute;top:-11px;border:11px solid transparent}
+#guide::before{left:0;border-left-color:var(--rec)}
+#guide::after{right:0;border-right-color:var(--rec)}
+#guide span{position:absolute;left:24px;right:24px;top:0;border-top:1px dashed rgba(255,59,48,.45)}
+#countdown{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:140px;font-weight:800;background:rgba(0,0,0,.75);z-index:5}
+#controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));background:#000;border-top:1px solid var(--line);z-index:3}
+#controls button{font-size:14px;padding:0 6px;min-height:56px;line-height:1.15}
+#controls .big{font-size:22px;display:block}
+#auto{display:flex;align-items:center;gap:8px;padding:6px 16px 0;background:#000;font-size:13px;color:var(--dim)}
+#flash{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);background:var(--cue);color:#000;font-weight:800;padding:12px 20px;border-radius:14px;display:none;z-index:6}
+/* done */
+#done{overflow-y:auto}
+audio{width:100%;margin:12px 0}
+.list{border-top:1px solid var(--line);margin:8px 0 16px}
+.it{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+.it b{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ok)}
+.it .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it .k{grid-column:2;font-size:13px;color:var(--dim)}
+.warn{background:#3a1512;border:1px solid #6b241e;border-radius:12px;padding:12px;font-size:14px;margin:10px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<!-- 1. ROTEIRO -->
+<section id="setup" class="screen pad">
+  <h1>Teleprompter gravador</h1>
+  <div class="dim">Cole o roteiro. Linha começando com <b>#</b> vira o título. Parágrafos separados por linha em branco viram trechos. Texto entre <b>[colchetes]</b> é indicação de edição (não se lê).</div>
+  <textarea id="script" spellcheck="false" placeholder="# Título do vídeo
+
+Primeiro trecho que você vai falar...
+
+[CLIPE 1 — 0:42 a 0:58]
+
+Segundo trecho..."></textarea>
+  <div class="settings">
+    <label class="set">Letra <input id="fs" type="range" min="22" max="64" value="34"></label>
+    <label class="set">Rolagem auto <input id="spd" type="range" min="0" max="120" value="0"></label>
+    <label class="set"><input id="mir" type="checkbox"> Espelhar (para vidro de teleprompter)</label>
+    <label class="set"><input id="cd" type="checkbox" checked> Contagem 3-2-1</label>
+  </div>
+  <div id="noMic" class="warn" hidden></div>
+  <div class="row">
+    <button id="fileBtn">Abrir .txt</button>
+    <button id="recover" hidden>Recuperar última gravação</button>
+    <button id="start" class="main">● Ir para gravação</button>
+  </div>
+  <input id="file" type="file" accept=".txt,.md,text/plain" hidden>
+</section>
+
+<!-- 2. PROMPTER -->
+<section id="prompter" class="screen" hidden>
+  <div id="bar"><div id="dot"></div><div id="clock">00:00</div><div id="segInfo"></div></div>
+  <div id="auto"><span>Rolagem</span><input id="spd2" type="range" min="0" max="120" value="0"><span id="spdv">parada</span></div>
+  <div id="scroller"><div id="text"></div></div>
+  <div id="guide"><span></span></div>
+  <div id="countdown"></div>
+  <div id="flash">↺ Refaça este trecho</div>
+  <div id="controls">
+    <button id="recBtn" class="main"><span class="big">●</span>Gravar</button>
+    <button id="redo"><span class="big">↺</span>Errei</button>
+    <button id="next"><span class="big">▼</span>Próximo</button>
+    <button id="stop"><span class="big">■</span>Terminar</button>
+  </div>
+</section>
+
+<!-- 3. PRONTO -->
+<section id="done" class="screen pad" hidden>
+  <h1 id="doneTitle">Gravação pronta</h1>
+  <div class="dim" id="doneInfo"></div>
+  <audio id="player" controls></audio>
+  <div class="row">
+    <button id="share" class="go">Enviar áudio + marcações</button>
+    <button id="dl">Baixar arquivos</button>
+  </div>
+  <p class="dim">Envie os 2 arquivos (o áudio e o <b>.json</b>) para o Claude. O .json diz em que segundo começa e termina cada trecho, inclusive qual é a versão boa quando você apertou "Errei".</p>
+  <div class="list" id="takes"></div>
+  <div class="row">
+    <button id="again">Gravar de novo</button>
+    <button id="edit">Editar roteiro</button>
+  </div>
+</section>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const show = id => { for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id; };
+const fmt = ms => { const s = Math.max(0, ms / 1000); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + (s % 60).toFixed(1).padStart(4, '0'); };
+const store = (k, v) => { try { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
+const load = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const slug = s => (s || 'gravacao').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 50) || 'gravacao';
+
+// ---------- roteiro: #r=<base64url> na URL, ou rascunho salvo
+const ta = $('#script');
+function fromHash() {
+  const m = location.hash.match(/[#&]r=([^&]+)/);
+  if (!m) return null;
+  try { const b = atob(m[1].replace(/-/g, '+').replace(/_/g, '/')); return new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))); } catch (e) { return null; }
+}
+ta.value = fromHash() || load('tp_roteiro') || '';
+ta.addEventListener('input', () => store('tp_roteiro', ta.value));
+for (const id of ['fs', 'spd']) { const v = load('tp_' + id); if (v) $('#' + id).value = v; }
+$('#mir').checked = load('tp_mir') === '1';
+$('#fileBtn').onclick = () => $('#file').click();
+$('#file').onchange = async e => { const f = e.target.files[0]; if (f) { ta.value = await f.text(); store('tp_roteiro', ta.value); } };
+
+function parse(txt) {
+  let title = '';
+  const segs = [];
+  for (let block of txt.replace(/\r/g, '').split(/\n\s*\n/)) {
+    block = block.trim();
+    if (!block) continue;
+    if (!title && /^#\s/.test(block) && !block.includes('\n')) { title = block.replace(/^#\s*/, ''); continue; }
+    const cue = /^\[[\s\S]*\]$/.test(block);
+    segs.push({ tipo: cue ? 'indicacao' : 'fala', texto: cue ? block.slice(1, -1).trim() : block.replace(/^#\s*/, '') });
+  }
+  let n = 0; for (const s of segs) if (s.tipo === 'fala') s.n = ++n;
+  return { title, segs };
+}
+
+// ---------- gravação
+let doc, rec, stream, chunks = [], mime = '', events = [], cur = -1;
+let recording = false, paused = false, t0 = 0, pausedAt = 0, pausedTotal = 0, wake = null;
+const now = () => !t0 ? 0 : (paused ? pausedAt : performance.now()) - t0 - pausedTotal;
+const log = (tipo, extra) => events.push(Object.assign({ t: Math.round(now()), tipo }, extra));
+
+if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+  $('#noMic').hidden = false;
+  $('#noMic').textContent = 'Este navegador não liberou o microfone. Abra a página pelo Chrome (Android) ou Safari (iPhone), num endereço https.';
+}
+
+$('#start').onclick = () => {
+  doc = parse(ta.value);
+  if (!doc.segs.length) { ta.focus(); ta.placeholder = 'Cole o roteiro aqui primeiro.'; return; }
+  store('tp_fs', $('#fs').value); store('tp_spd', $('#spd').value); store('tp_mir', $('#mir').checked ? '1' : '0');
+  const box = $('#text');
+  box.className = $('#mir').checked ? 'mirror' : '';
+  box.style.setProperty('--fs', $('#fs').value + 'px');
+  box.innerHTML = doc.segs.map((s, i) => s.tipo === 'fala'
+    ? `<p class="seg" data-i="${i}"><span class="n">TRECHO ${s.n}</span>${esc(s.texto).replace(/\n/g, '<br>')}</p>`
+    : `<div class="cue" data-i="${i}">▶ ${esc(s.texto)}</div>`).join('');
+  $('#spd2').value = $('#spd').value; speedLabel();
+  show('prompter'); layout(); $('#scroller').scrollTop = 0; cur = -1; detect();
+  resetRec();
+};
+
+function resetRec() {
+  recording = false; paused = false; t0 = 0; pausedTotal = 0; events = []; chunks = [];
+  $('#dot').className = ''; $('#clock').textContent = '00:00';
+  setRecBtn('●', 'Gravar');
+}
+function setRecBtn(icon, label) { $('#recBtn').innerHTML = `<span class="big">${icon}</span>${label}`; }
+
+async function startRec() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    flash('Microfone bloqueado: libere nas configurações do navegador'); return;
+  }
+  if ($('#cd').checked) await countdown();
+  mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', ''].find(m => !m || MediaRecorder.isTypeSupported(m));
+  rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 128000 } : undefined);
+  mime = rec.mimeType || mime || 'audio/webm';
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.onstop = finish;
+  rec.start(1000);
+  t0 = performance.now(); recording = true;
+  log('inicio'); if (cur >= 0) log('trecho', { i: cur });
+  $('#dot').className = 'on'; setRecBtn('❚❚', 'Pausar');
+  try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {}
+  tick();
+}
+function countdown() {
+  return new Promise(res => {
+    const el = $('#countdown'); let n = 3; el.style.display = 'flex'; el.textContent = n;
+    const iv = setInterval(() => { n--; if (n) el.textContent = n; else { clearInterval(iv); el.style.display = 'none'; res(); } }, 800);
+  });
+}
+$('#recBtn').onclick = () => {
+  if (!recording) return startRec();
+  if (!paused) { rec.pause(); pausedAt = performance.now(); paused = true; log('pausa'); $('#dot').className = ''; setRecBtn('●', 'Continuar'); }
+  else { rec.resume(); pausedTotal += performance.now() - pausedAt; paused = false; log('continua'); $('#dot').className = 'on'; setRecBtn('❚❚', 'Pausar'); }
+};
+$('#redo').onclick = () => {
+  if (!recording) return;
+  log('errei', { i: cur });
+  flash('↺ Refaça este trecho');
+  const el = $(`#text [data-i="${cur}"]`); if (el) goTo(el);
+};
+$('#next').onclick = () => {
+  const els = [...document.querySelectorAll('#text [data-i]')];
+  const nx = els.find(e => +e.dataset.i > cur); if (nx) goTo(nx);
+};
+$('#stop').onclick = () => {
+  if (recording) { if (paused) { pausedTotal += performance.now() - pausedAt; paused = false; } log('fim'); recording = false; rec.stop(); stream.getTracks().forEach(t => t.stop()); try { wake?.release(); } catch (e) {} }
+  else show('setup');
+};
+function flash(msg) { const f = $('#flash'); f.textContent = msg; f.style.display = 'block'; clearTimeout(flash.t); flash.t = setTimeout(() => f.style.display = 'none', 1300); }
+function tick() { if (!recording) return; $('#clock').textContent = fmt(now()).slice(0, 5); requestAnimationFrame(tick); }
+
+// ---------- leitura: o trecho que cruza a linha vermelha é o "atual"
+const sc = $('#scroller');
+let guideY = 0;
+function layout() {
+  const r = sc.getBoundingClientRect();
+  guideY = Math.round(r.height * 0.33);
+  $('#guide').style.top = (r.top + guideY) + 'px';
+  const t = $('#text'); t.style.paddingTop = guideY + 'px'; t.style.paddingBottom = (r.height - guideY) + 'px';
+}
+addEventListener('resize', () => { if (!$('#prompter').hidden) { layout(); detect(); } });
+function detect() {
+  const line = sc.getBoundingClientRect().top + guideY;
+  let best = -1;
+  for (const el of document.querySelectorAll('#text [data-i]')) {
+    const r = el.getBoundingClientRect();
+    if (r.top - 12 <= line) best = +el.dataset.i; else break;
+  }
+  if (best === -1) best = 0;
+  if (best !== cur) {
+    cur = best;
+    for (const el of document.querySelectorAll('#text [data-i]')) {
+      const i = +el.dataset.i; el.classList.toggle('cur', i === cur); el.classList.toggle('done', i < cur);
+    }
+    const s = doc.segs[cur];
+    $('#segInfo').textContent = s.tipo === 'fala' ? `trecho ${s.n} de ${doc.segs.filter(x => x.tipo === 'fala').length}` : 'indicação de edição';
+    if (recording) log('trecho', { i: cur });
+  }
+}
+sc.addEventListener('scroll', detect, { passive: true });
+function goTo(el) {
+  autoPause = performance.now() + 1500;
+  sc.scrollTo({ top: sc.scrollTop + el.getBoundingClientRect().top - sc.getBoundingClientRect().top - guideY + 6, behavior: 'smooth' });
+}
+
+// ---------- rolagem automática (opcional); tocar na tela segura por 1,5s
+let autoPause = 0, last = 0, acc = 0;
+function speedLabel() { const v = +$('#spd2').value; $('#spdv').textContent = v ? v + ' px/s' : 'parada'; }
+$('#spd2').oninput = speedLabel;
+sc.addEventListener('touchstart', () => autoPause = performance.now() + 1500, { passive: true });
+sc.addEventListener('wheel', () => autoPause = performance.now() + 1500, { passive: true });
+(function loop(ts) {
+  const v = +$('#spd2').value, dt = last ? (ts - last) / 1000 : 0; last = ts;
+  if (v && !$('#prompter').hidden && (recording && !paused) && ts > autoPause) { acc += v * dt; if (acc >= 1) { sc.scrollTop += Math.floor(acc); acc -= Math.floor(acc); } }
+  requestAnimationFrame(loop);
+})(0);
+
+// ---------- resultado
+function buildTakes(total) {
+  // cada vez que um trecho vira "atual" ou você aperta Errei, começa uma nova tomada dele
+  const takes = doc.segs.map(() => []);
+  let open = null;
+  const close = t => { if (open) { open.fim = t; takes[open.i].push(open); open = null; } };
+  for (const e of events) {
+    if (e.tipo === 'trecho') { close(e.t); open = { i: e.i, inicio: e.t }; }
+    else if (e.tipo === 'errei' && e.i >= 0) { close(e.t); open = { i: e.i, inicio: e.t }; }
+    else if (e.tipo === 'fim') close(e.t);
+  }
+  close(total);
+  return doc.segs.map((s, i) => {
+    const valid = takes[i].filter(k => k.fim - k.inicio >= 800);
+    const best = valid[valid.length - 1] || null;
+    return Object.assign({ indice: i }, s, {
+      inicio_ms: best ? best.inicio : null, fim_ms: best ? best.fim : null,
+      tomadas: valid.map(k => ({ inicio_ms: k.inicio, fim_ms: k.fim })),
+    });
+  });
+}
+const srtT = ms => { const d = new Date(ms); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}:${String(d.getUTCSeconds()).padStart(2, '0')},${String(d.getUTCMilliseconds()).padStart(3, '0')}`; };
+let out = null;
+async function finish() {
+  const total = Math.round(now());
+  const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+  const audio = new Blob(chunks, { type: mime.split(';')[0] });
+  const segs = buildTakes(total);
+  const base = slug(doc.title) + '_' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  const marc = {
+    formato: 'teleprompter-gravador/1', titulo: doc.title, gravado_em: new Date().toISOString(),
+    arquivo_audio: base + '.' + ext, duracao_ms: total,
+    observacao: 'Tempos em ms a partir do início do áudio. inicio_ms/fim_ms = última tomada boa de cada trecho (a que vale). Tempos vêm da rolagem da tela: margem de ~1s.',
+    trechos: segs, eventos: events,
+  };
+  let i = 0;
+  const srt = segs.filter(s => s.tipo === 'fala' && s.inicio_ms != null)
+    .map(s => `${++i}\n${srtT(s.inicio_ms)} --> ${srtT(s.fim_ms)}\n${s.texto}\n`).join('\n');
+  out = {
+    files: [
+      new File([audio], base + '.' + ext, { type: audio.type }),
+      new File([JSON.stringify(marc, null, 2)], base + '.json', { type: 'application/json' }),
+      new File([srt], base + '.srt', { type: 'text/plain' }),
+    ], segs, total,
+  };
+  saveLast(out);
+  renderDone();
+}
+function renderDone() {
+  const { files, segs, total } = out;
+  show('done');
+  $('#doneTitle').textContent = doc.title || 'Gravação pronta';
+  $('#doneInfo').textContent = `${fmt(total)} gravados · ${(files[0].size / 1048576).toFixed(1).replace('.', ',')} MB · ${events.filter(e => e.tipo === 'errei').length} regravações`;
+  $('#player').src = URL.createObjectURL(files[0]);
+  $('#takes').innerHTML = segs.map(s => {
+    const lbl = s.tipo === 'fala' ? 'Trecho ' + s.n : 'Indicação';
+    const tm = s.inicio_ms == null ? '—' : fmt(s.inicio_ms);
+    const extra = s.tomadas.length > 1 ? ` · ${s.tomadas.length} tomadas, vale a última` : (s.inicio_ms == null && s.tipo === 'fala' ? ' · não gravado' : '');
+    return `<div class="it"><b>${tm}</b><span class="t">${esc(lbl + ': ' + s.texto)}</span><span class="k">${s.inicio_ms == null ? '' : 'até ' + fmt(s.fim_ms)}${extra}</span></div>`;
+  }).join('');
+}
+$('#share').onclick = async () => {
+  const files = out.files.slice(0, 2);
+  if (navigator.canShare?.({ files })) {
+    try { await navigator.share({ files, title: doc.title || 'Gravação' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  download();
+};
+$('#dl').onclick = download;
+function download() {
+  out.files.forEach((f, i) => setTimeout(() => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove();
+  }, i * 400));
+}
+$('#again').onclick = () => $('#start').click();
+$('#edit').onclick = () => show('setup');
+
+// ---------- guarda a última gravação no aparelho (se a aba fechar, dá para recuperar)
+function idb() { return new Promise((res, rej) => { const r = indexedDB.open('teleprompter', 1); r.onupgradeneeded = () => r.result.createObjectStore('g'); r.onsuccess = () => res(r.result); r.onerror = rej; }); }
+async function saveLast(o) {
+  try { const db = await idb(); db.transaction('g', 'readwrite').objectStore('g').put({ files: o.files, segs: o.segs, total: o.total, doc, events }, 'ultima'); } catch (e) {}
+}
+(async () => {
+  try {
+    const db = await idb();
+    const r = db.transaction('g').objectStore('g').get('ultima');
+    r.onsuccess = () => {
+      const v = r.result; if (!v) return;
+      $('#recover').hidden = false;
+      $('#recover').onclick = () => { doc = v.doc; events = v.events; out = { files: v.files, segs: v.segs, total: v.total }; renderDone(); };
+    };
+  } catch (e) {}
+})();
+}
+</script>
+</body>
+</html>
